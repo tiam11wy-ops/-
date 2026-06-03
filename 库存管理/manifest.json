@@ -1,0 +1,22 @@
+{
+  "name": "库存管理 · 入库与盘点",
+  "short_name": "库存管理",
+  "description": "离线扫码入库、盘点管理，支持模糊搜索、Excel导入导出",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F1F5F9",
+  "theme_color": "#4F6EF7",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

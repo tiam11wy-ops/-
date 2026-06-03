@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>库存管理 · 入库 & 盘点</title>
+
+    <!-- PWA manifest -->
+    <link rel="manifest" href="manifest.json" />
+    <meta name="theme-color" content="#4F6EF7" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📦</text></svg>">
+
+    <!-- CDN依赖 -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #4F6EF7; --primary-dark: #3B54D4; --primary-light: #EEF1FE;
+            --accent-green: #10B981; --accent-green-dark: #059669; --accent-green-light: #ECFDF5;
+            --accent-orange: #F59E0B; --accent-orange-dark: #D97706; --accent-orange-light: #FFFBEB;
+            --danger: #EF4444; --danger-light: #FEF2F2; --bg: #F1F5F9; --card-bg: #FFFFFF;
+            --text: #1E293B; --text-secondary: #64748B; --text-muted: #94A3B8;
+            --border: #E2E8F0; --border-focus: #4F6EF7; --radius-sm: 8px; --radius: 14px; --radius-lg: 20px;
+            --shadow-sm: 0 1px 2px rgba(0,0,0,0.04); --shadow: 0 4px 16px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.04);
+            --shadow-lg: 0 12px 32px rgba(0,0,0,0.10), 0 4px 8px rgba(0,0,0,0.05);
+            --font-mono: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Menlo', 'Consolas', monospace;
+            --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            --safe-bottom: env(safe-area-inset-bottom, 16px);
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+            background: var(--bg); color: var(--text); line-height: 1.6; min-height: 100vh;
+            -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+            -webkit-tap-highlight-color: transparent; -webkit-overflow-scrolling: touch;
+            padding-bottom: var(--safe-bottom);
+        }
+        .app-container { max-width: 720px; margin:0 auto; padding:12px 14px 100px; min-height:100vh; }
+        .app-header { text-align:center; padding:18px 0 10px; position:sticky; top:0; z-index:50; background:var(--bg); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+        .app-logo { display:inline-flex; align-items:center; gap:8px; font-size:1.5rem; font-weight:700; letter-spacing:-0.02em; color:var(--text); margin-bottom:2px; }
+        .app-logo .icon { width:38px; height:38px; border-radius:10px; background:linear-gradient(135deg, #4F6EF7, #7B8FFF); display:flex; align-items:center; justify-content:center; font-size:1.3rem; color:#fff; box-shadow:0 2px 8px rgba(79,110,247,0.3); }
+        .app-subtitle { font-size:0.8rem; color:var(--text-muted); letter-spacing:0.04em; }
+        .tab-nav { display:flex; background:var(--card-bg); border-radius:var(--radius); padding:5px; margin:10px 0 16px; box-shadow:var(--shadow-sm); border:1px solid var(--border); gap:4px; }
+        .tab-btn { flex:1; padding:11px 16px; border:none; background:transparent; border-radius:calc(var(--radius) - 4px); font-size:0.95rem; font-weight:600; cursor:pointer; color:var(--text-secondary); transition:all var(--transition); white-space:nowrap; letter-spacing:0.01em; display:flex; align-items:center; justify-content:center; gap:6px; -webkit-user-select:none; user-select:none; }
+        .tab-btn.active { background:var(--primary); color:#fff; box-shadow:0 2px 8px rgba(79,110,247,0.35); }
+        .tab-btn:not(.active):hover { background:var(--primary-light); color:var(--primary); }
+        .tab-btn:active { transform:scale(0.97); }
+        .tab-icon { font-size:1.1rem; }
+        .page { display:none; animation:fadeSlideIn 0.35s ease; }
+        .page.active { display:block; }
+        @keyframes fadeSlideIn { from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:translateY(0); } }
+        .card { background:var(--card-bg); border-radius:var(--radius-lg); padding:18px 16px; margin-bottom:14px; box-shadow:var(--shadow); border:1px solid var(--border); transition:box-shadow var(--transition); }
+        .card:hover { box-shadow:var(--shadow-lg); }
+        .card-header { display:flex; align-items:center; gap:8px; margin-bottom:14px; font-weight:700; font-size:1rem; color:var(--text); letter-spacing:-0.01em; }
+        .card-header .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+        .dot-green { background:var(--accent-green); box-shadow:0 0 0 3px var(--accent-green-light); }
+        .dot-orange { background:var(--accent-orange); box-shadow:0 0 0 3px var(--accent-orange-light); }
+        .form-row { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
+        .form-row .form-group { flex:1; min-width:100px; }
+        .form-group { margin-bottom:12px; display:flex; flex-direction:column; gap:4px; position: relative; }
+        .form-group label { font-size:0.8rem; font-weight:600; color:var(--text-secondary); letter-spacing:0.02em; display:flex; align-items:center; gap:4px; }
+        .form-group label .req { color:var(--danger); font-size:0.75rem; }
+        .input-field { width:100%; padding:11px 14px; border:2px solid var(--border); border-radius:var(--radius-sm); font-size:0.95rem; font-family:inherit; color:var(--text); background:#F8FAFC; transition:all var(--transition); outline:none; -webkit-appearance:none; appearance:none; }
+        .input-field:focus { border-color:var(--border-focus); background:#fff; box-shadow:0 0 0 3px rgba(79,110,247,0.08); }
+        .input-field.code-field { font-family:var(--font-mono); letter-spacing:0.03em; font-size:0.9rem; }
+        .input-field[type="number"] { -moz-appearance:textfield; }
+        .input-field[type="number"]::-webkit-outer-spin-button,
+        .input-field[type="number"]::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+        .input-field[type="date"] { background:#F8FAFC; cursor:pointer; }
+        .scan-btn { flex-shrink:0; width:48px; height:48px; border-radius:var(--radius-sm); border:2px solid var(--border); background:var(--card-bg); cursor:pointer; font-size:1.4rem; display:flex; align-items:center; justify-content:center; transition:all var(--transition); color:var(--primary); position:relative; -webkit-user-select:none; user-select:none; }
+        .scan-btn:hover { background:var(--primary-light); border-color:var(--primary); box-shadow:0 0 0 4px rgba(79,110,247,0.1); }
+        .scan-btn:active { transform:scale(0.92); background:var(--primary); color:#fff; }
+        .scan-btn.pulse { animation:pulse-ring 1.8s ease-out infinite; }
+        @keyframes pulse-ring { 0%{ box-shadow:0 0 0 0 rgba(79,110,247,0.4); } 70%{ box-shadow:0 0 0 16px rgba(79,110,247,0); } 100%{ box-shadow:0 0 0 0 rgba(79,110,247,0); } }
+        .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:11px 20px; border-radius:var(--radius-sm); font-size:0.9rem; font-weight:600; cursor:pointer; border:none; letter-spacing:0.01em; transition:all var(--transition); -webkit-user-select:none; user-select:none; white-space:nowrap; font-family:inherit; }
+        .btn:active { transform:scale(0.96); }
+        .btn-primary { background:var(--primary); color:#fff; box-shadow:0 2px 8px rgba(79,110,247,0.3); }
+        .btn-success { background:var(--accent-green); color:#fff; box-shadow:0 2px 8px rgba(16,185,129,0.3); }
+        .btn-outline { background:#fff; color:var(--text); border:2px solid var(--border); }
+        .btn-danger-outline { background:#fff; color:var(--danger); border:2px solid #FECACA; }
+        .btn-sm { padding:6px 12px; font-size:0.78rem; border-radius:6px; gap:3px; }
+        .btn-xs { padding:4px 10px; font-size:0.72rem; border-radius:5px; gap:2px; }
+        .btn-block { width:100%; justify-content:center; }
+        .btn:disabled { opacity:0.5; pointer-events:none; }
+        .action-bar { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+        .action-bar .btn { flex:1; min-width:90px; }
+        .table-wrapper { overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 -4px; padding:0 4px; max-height:50vh; overflow-y:auto; border-radius:var(--radius-sm); }
+        .table-wrapper::-webkit-scrollbar { height:3px; width:3px; }
+        .table-wrapper::-webkit-scrollbar-thumb { background:#CBD5E1; border-radius:10px; }
+        table { width:100%; border-collapse:collapse; font-size:0.82rem; min-width:500px; }
+        table thead { position:sticky; top:0; z-index:2; }
+        table thead th { background:#F8FAFC; color:var(--text-secondary); font-weight:700; font-size:0.75rem; letter-spacing:0.03em; text-transform:uppercase; padding:10px 8px; border-bottom:2px solid var(--border); white-space:nowrap; text-align:left; }
+        table tbody td { padding:10px 8px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+        table tbody tr { transition:background var(--transition); }
+        table tbody tr:hover { background:#FAFBFC; }
+        .code-cell { font-family:var(--font-mono); font-size:0.78rem; letter-spacing:0.02em; color:var(--primary-dark); font-weight:600; }
+        .qty-badge { display:inline-block; background:#EEF2FF; color:#4F6EF7; font-weight:700; padding:3px 10px; border-radius:20px; font-size:0.8rem; min-width:36px; text-align:center; }
+        .qty-badge.green { background:var(--accent-green-light); color:var(--accent-green-dark); }
+        .qty-badge.orange { background:var(--accent-orange-light); color:var(--accent-orange-dark); }
+        .qty-badge.red { background: #FEE2E2; color: #B91C1C; }
+        .diff-row { background-color: #FFF5F5 !important; }
+        .summary-row { background:#F8FAFC !important; font-weight:700; border-top:2px solid var(--border); }
+        .summary-row td { padding:12px 8px !important; font-size:0.85rem; }
+        .empty-state { text-align:center; padding:28px 16px; color:var(--text-muted); font-size:0.9rem; }
+        .empty-icon { font-size:2.5rem; display:block; margin-bottom:8px; opacity:0.6; }
+
+        .modal-overlay { display:none; position:fixed; inset:0; background:rgba(15,23,42,0.7); z-index:200; align-items:center; justify-content:center; backdrop-filter:blur(2px); }
+        .modal-overlay.show { display:flex; }
+        .modal-dialog { background:#fff; border-radius:var(--radius-lg); width:92vw; max-width:480px; max-height:85vh; overflow:hidden; box-shadow:var(--shadow-lg); display:flex; flex-direction:column; }
+        .modal-header { padding:14px 16px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); font-weight:700; }
+        .modal-close { width:34px; height:34px; border-radius:50%; border:none; background:#F1F5F9; cursor:pointer; font-size:1.1rem; }
+        #scan-reader { width:100%; min-height:300px; background:#000; position:relative; overflow:hidden; }
+        .scan-region { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:250px; height:250px; max-width:68vmin; max-height:68vmin; pointer-events:none; z-index:20; }
+        .scan-region::before, .scan-region::after, .corner-bl, .corner-br { content:''; position:absolute; width:25px; height:25px; border-color:rgba(79,110,247,0.9); border-style:solid; z-index:1; }
+        .scan-region::before { top:-2px; left:-2px; border-width:4px 0 0 4px; border-radius:8px 0 0 0; }
+        .scan-region::after { top:-2px; right:-2px; border-width:4px 4px 0 0; border-radius:0 8px 0 0; }
+        .corner-bl { bottom:-2px; left:-2px; border-width:0 0 4px 4px; border-radius:0 0 0 8px; }
+        .corner-br { bottom:-2px; right:-2px; border-width:0 4px 4px 0; border-radius:0 0 8px 0; }
+        .scan-line { position:absolute; left:5%; width:90%; height:2px; background:linear-gradient(90deg,transparent,#4F6EF7,#7B8FFF,#4F6EF7,transparent); animation:scanMove 2.5s infinite; z-index:2; }
+        @keyframes scanMove { 0%{top:10%;} 50%{top:85%;} 100%{top:10%;} }
+        .scan-mask { position:absolute; inset:0; background:radial-gradient(circle at center, transparent 35%, rgba(0,0,0,0.55) 70%); pointer-events:none; z-index:15; }
+        .scan-hint { text-align:center; padding:10px; font-size:0.78rem; color:var(--text-muted); background:#FFFBEB; border-top:1px solid #FDE68A; }
+        .scan-status { text-align:center; padding:6px 10px; font-size:0.75rem; color:var(--text-muted); min-height:24px; }
+
+        .autocomplete-list {
+            position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid var(--border);
+            border-radius: var(--radius-sm); max-height: 180px; overflow-y: auto; z-index: 50;
+            box-shadow: var(--shadow); display: none; margin-top: 2px;
+        }
+        .autocomplete-item { padding: 10px 12px; font-size: 0.85rem; border-bottom: 1px solid #f1f5f9; cursor: pointer; display: flex; justify-content: space-between; }
+        .autocomplete-item:last-child { border-bottom: none; }
+        .autocomplete-item:hover { background: var(--primary-light); }
+        .autocomplete-code { font-family: var(--font-mono); font-weight: 600; }
+        .autocomplete-name { color: var(--text-muted); font-size: 0.78rem; }
+
+        .toast-container { position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:300; display:flex; flex-direction:column; gap:8px; pointer-events:none; width:90vw; max-width:420px; }
+        .toast { padding:12px 16px; border-radius:var(--radius-sm); font-size:0.85rem; font-weight:600; text-align:center; animation:toastIn 0.4s; pointer-events:auto; box-shadow:var(--shadow-lg); }
+        .toast.success { background:#D1FAE5; color:#065F46; }
+        .toast.error { background:#FEE2E2; color:#991B1B; }
+        .toast.info { background:#EEF2FF; color:#3730A3; }
+        @keyframes toastIn { from{ opacity:0; transform:translateY(-30px); } to{ opacity:1; transform:translateY(0); } }
+
+        .tutorial-overlay { display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:400; align-items:center; justify-content:center; backdrop-filter:blur(3px); }
+        .tutorial-overlay.show { display:flex; }
+        .tutorial-dialog { background:#fff; border-radius:var(--radius-lg); width:92vw; max-width:440px; max-height:80vh; overflow-y:auto; box-shadow:var(--shadow-lg); animation:scaleIn 0.35s; }
+        @keyframes scaleIn { from{ opacity:0; transform:scale(0.9); } to{ opacity:1; transform:scale(1); } }
+        .tutorial-header { background:linear-gradient(135deg, #4F6EF7, #7B8FFF); color:#fff; padding:18px 20px; border-radius:var(--radius-lg) var(--radius-lg) 0 0; display:flex; align-items:center; gap:10px; }
+        .tutorial-header .tutorial-icon { font-size:2rem; }
+        .tutorial-header h2 { font-size:1.2rem; font-weight:700; }
+        .tutorial-body { padding:16px 18px; }
+        .tutorial-section { margin-bottom:14px; }
+        .tutorial-section h3 { font-size:0.9rem; font-weight:700; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+        .tutorial-section ul { list-style:none; padding-left:28px; }
+        .tutorial-section ul li { font-size:0.8rem; color:var(--text-secondary); line-height:1.7; position:relative; padding-left:14px; }
+        .tutorial-section ul li::before { content:'•'; position:absolute; left:0; color:var(--primary); font-weight:700; }
+        .tutorial-footer { padding:14px 18px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+        .tutorial-footer .checkbox-wrap { display:flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted); cursor:pointer; }
+        .tutorial-footer .btn { padding:10px 22px; font-size:0.85rem; }
+
+        @media (min-width: 768px) {
+            .app-container { padding:20px 24px 80px; }
+            .card { padding:22px 20px; }
+            .modal-dialog { max-width:520px; }
+            #scan-reader { min-height:360px; }
+        }
+    </style>
+</head>
+<body>
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- 教程弹窗 -->
+<div class="tutorial-overlay" id="tutorialOverlay">
+    <div class="tutorial-dialog">
+        <div class="tutorial-header"><span class="tutorial-icon">📚</span><div><h2>快速上手指南</h2><p>离线库存管理 · 扫码 & 盘点</p></div></div>
+        <div class="tutorial-body">
+            <div class="tutorial-section"><h3>📥 入库管理</h3><ul><li>扫码或手动输入编码，系统自动匹配名称</li><li>输入数量后点击“绑定入库”暂存</li><li>可导入Excel清单，自动对比下单数量</li><li>数量差异行会标红提醒</li></ul></div>
+            <div class="tutorial-section"><h3>🔍 盘点管理</h3><ul><li>先导入台账Excel建立物料库</li><li>输入编码片段（如“1966”）即可模糊搜索</li><li>输入盘点数量，日期可手动选择</li><li>支持导出Excel/CSV存档</li></ul></div>
+            <div class="tutorial-section"><h3>💡 温馨提示</h3><ul><li>摄像头扫码支持一维码/二维码全格式</li><li>PC端可用USB扫描枪（聚焦编码框后扫描）</li><li>数据保存在浏览器本地，建议定期导出备份</li><li>本页面可安装为桌面应用（PWA），离线可用</li></ul></div>
+        </div>
+        <div class="tutorial-footer">
+            <label class="checkbox-wrap"><input type="checkbox" id="tutorialNoRemindToday"><span>今日不再提醒</span></label>
+            <button class="btn btn-primary" id="tutorialCloseBtn">✅ 开始使用</button>
+        </div>
+    </div>
+</div>
+
+<!-- 扫描模态框 -->
+<div class="modal-overlay" id="scanModal">
+    <div class="modal-dialog">
+        <div class="modal-header"><span>📷 扫码识别</span><button class="modal-close" id="scanModalClose">✕</button></div>
+        <div class="modal-body">
+            <div id="scan-reader"><div class="scan-region" id="scanRegion"><div class="corner-bl"></div><div class="corner-br"></div><div class="scan-line"></div></div><div class="scan-mask"></div></div>
+            <div class="scan-status" id="scanStatus">就绪</div>
+            <div class="scan-hint">将条码/二维码置于框内</div>
+        </div>
+    </div>
+</div>
+
+<div class="app-container">
+    <header class="app-header"><div class="app-logo"><span class="icon">📦</span> 库存管理</div><p class="app-subtitle">入库登记 & 盘点管理 · 离线可用</p></header>
+    <nav class="tab-nav">
+        <button class="tab-btn active" data-tab="inbound">📥 入库管理</button>
+        <button class="tab-btn" data-tab="check">🔍 盘点管理</button>
+    </nav>
+
+    <!-- 入库页面 -->
+    <div class="page active" id="page-inbound">
+        <div class="card">
+            <div class="card-header"><span class="dot dot-green"></span> 入库录入</div>
+            <div class="form-row">
+                <div class="form-group" style="flex:2; min-width:140px;">
+                    <label>物料编码 <span class="req">*</span></label>
+                    <div style="display:flex;gap:8px;align-items:flex-end;">
+                        <div style="position:relative; flex:1;"><input type="text" class="input-field code-field" id="inboundCode" placeholder="扫描/输入编码或模糊搜索" autocomplete="off"><div class="autocomplete-list" id="inboundAutocomplete"></div></div>
+                        <button class="scan-btn pulse" id="inboundScanBtn">📷</button>
+                    </div>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex:2;"><label>物料名称</label><input type="text" class="input-field" id="inboundName" placeholder="自动填充" readonly></div>
+                <div class="form-group" style="flex:1;"><label>入库数量 <span class="req">*</span></label><input type="number" class="input-field" id="inboundQty" placeholder="数量" min="1" step="1" value="1"></div>
+            </div>
+            <div style="display:flex; gap:8px;"><button class="btn btn-success" id="inboundAddBtn" style="flex:1;">✅ 绑定入库</button><button class="btn btn-outline btn-sm" id="inboundImportBtn">📂 导入清单</button></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><span class="dot dot-green"></span> 入库暂存列表 <span id="inboundCount" style="margin-left:auto; font-weight:400;">共 0 条</span></div>
+            <div class="table-wrapper" id="inboundTableWrapper"><table><thead><tr><th>序号</th><th>物料编码</th><th>物料名称</th><th>下单数量</th><th>入库数量</th><th>操作</th></tr></thead><tbody id="inboundTableBody"></tbody><tfoot id="inboundTableFoot" style="display:none;"></tfoot></table></div>
+            <div class="action-bar"><button class="btn btn-primary" id="inboundExportExcel">📥 导出Excel</button><button class="btn btn-danger-outline btn-sm" id="inboundClearAll">🗑️ 清空</button></div>
+        </div>
+    </div>
+
+    <!-- 盘点页面 -->
+    <div class="page" id="page-check">
+        <div class="card">
+            <div class="card-header"><span class="dot dot-orange"></span> 盘点录入</div>
+            <div class="form-row">
+                <div class="form-group" style="flex:2; min-width:140px;">
+                    <label>物料编码 <span class="req">*</span></label>
+                    <div style="display:flex;gap:8px;align-items:flex-end;">
+                        <div style="position:relative; flex:1;"><input type="text" class="input-field code-field" id="checkCode" placeholder="扫描/输入编码或模糊搜索" autocomplete="off"><div class="autocomplete-list" id="checkAutocomplete"></div></div>
+                        <button class="scan-btn pulse" id="checkScanBtn">📷</button>
+                    </div>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex:2;"><label>物料名称</label><input type="text" class="input-field" id="checkName" placeholder="自动填充" readonly></div>
+                <div class="form-group" style="flex:1;"><label>盘点数量 <span class="req">*</span></label><input type="number" class="input-field" id="checkQty" placeholder="数量" min="0" step="1" value="0"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex:1;">
+                    <label>盘点日期</label>
+                    <input type="date" class="input-field" id="checkDate">
+                </div>
+            </div>
+            <div style="display:flex; gap:8px;"><button class="btn btn-primary" id="checkAddBtn" style="flex:1; background:var(--accent-orange);">✅ 添加盘点记录</button><button class="btn btn-outline btn-sm" id="checkImportBtn">📂 导入台账</button></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><span class="dot dot-orange"></span> 盘点记录列表 <span id="checkCount" style="margin-left:auto; font-weight:400;">共 0 条</span></div>
+            <div class="table-wrapper" id="checkTableWrapper"><table><thead><tr><th>序号</th><th>物料编码</th><th>物料名称</th><th>盘点数量</th><th>盘点日期</th><th>操作</th></tr></thead><tbody id="checkTableBody"></tbody><tfoot id="checkTableFoot" style="display:none;"></tfoot></table></div>
+            <div class="action-bar"><button class="btn btn-primary" id="checkExportExcel" style="background:var(--accent-orange);">📥 导出Excel</button><button class="btn btn-outline" id="checkExportCSV">📄 CSV</button><button class="btn btn-danger-outline btn-sm" id="checkClearAll">🗑️ 清空</button></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // 存储键
+        const STORAGE_INBOUND = 'inventory_inbound_records';
+        const STORAGE_CHECK = 'inventory_check_records';
+        const STORAGE_MATERIAL_MAP = 'inventory_material_map';
+        const STORAGE_INBOUND_ORDER_MAP = 'inventory_inbound_order_map';
+        const STORAGE_TUTORIAL_DATE = 'inventory_tutorial_date';
+
+        const $ = (sel) => document.querySelector(sel);
+        const $$ = (sel) => document.querySelectorAll(sel);
+
+        // 入库 DOM
+        const inboundCode = $('#inboundCode'); const inboundName = $('#inboundName'); const inboundQty = $('#inboundQty');
+        const inboundScanBtn = $('#inboundScanBtn'); const inboundAddBtn = $('#inboundAddBtn'); const inboundImportBtn = $('#inboundImportBtn');
+        const inboundTableBody = $('#inboundTableBody'); const inboundTableFoot = $('#inboundTableFoot'); const inboundCount = $('#inboundCount');
+        const inboundExportExcel = $('#inboundExportExcel'); const inboundClearAll = $('#inboundClearAll'); const inboundAutocomplete = $('#inboundAutocomplete');
+
+        // 盘点 DOM
+        const checkCode = $('#checkCode'); const checkName = $('#checkName'); const checkQty = $('#checkQty'); const checkDate = $('#checkDate');
+        const checkScanBtn = $('#checkScanBtn'); const checkAddBtn = $('#checkAddBtn'); const checkImportBtn = $('#checkImportBtn');
+        const checkTableBody = $('#checkTableBody'); const checkTableFoot = $('#checkTableFoot'); const checkCount = $('#checkCount');
+        const checkExportExcel = $('#checkExportExcel'); const checkExportCSV = $('#checkExportCSV'); const checkClearAll = $('#checkClearAll');
+        const checkAutocomplete = $('#checkAutocomplete');
+
+        // 教程 & 扫描
+        const tutorialOverlay = $('#tutorialOverlay'); const tutorialCloseBtn = $('#tutorialCloseBtn');
+        const tutorialNoRemindCheckbox = $('#tutorialNoRemindToday');
+        const scanModal = $('#scanModal'); const scanModalClose = $('#scanModalClose');
+        const scanReader = $('#scan-reader'); const scanStatus = $('#scanStatus');
+        const toastContainer = $('#toastContainer');
+        const tabBtns = $$('.tab-btn');
+        const pageInbound = $('#page-inbound'); const pageCheck = $('#page-check');
+
+        let currentTab = 'inbound';
+        let html5QrCode = null; let scanActive = false; let scanTimeoutTimer = null; let pendingScanTarget = null;
+        let materialMap = {}; let inboundOrderMap = {}; let checkMaterialList = [];
+
+        // 工具函数
+        function loadData(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; } }
+        function saveData(key, data) { try { localStorage.setItem(key, JSON.stringify(data)); } catch(e) { showToast('⚠️ 存储空间不足', 'warning'); } }
+        function getInboundRecords() { return loadData(STORAGE_INBOUND); }
+        function saveInboundRecords(records) { saveData(STORAGE_INBOUND, records); }
+        function getCheckRecords() { return loadData(STORAGE_CHECK); }
+        function saveCheckRecords(records) { saveData(STORAGE_CHECK, records); }
+        function loadMaterialMap() { materialMap = loadData(STORAGE_MATERIAL_MAP) || {}; }
+        function saveMaterialMap() { saveData(STORAGE_MATERIAL_MAP, materialMap); }
+        function loadInboundOrderMap() { inboundOrderMap = loadData(STORAGE_INBOUND_ORDER_MAP) || {}; }
+        function saveInboundOrderMap() { saveData(STORAGE_INBOUND_ORDER_MAP, inboundOrderMap); }
+        function updateMaterialName(code, name) { if(code && name) { materialMap[code] = name; saveMaterialMap(); } }
+        function showToast(msg, type='info') {
+            const toast = document.createElement('div'); toast.className = `toast ${type}`;
+            toast.textContent = msg; toastContainer.appendChild(toast);
+            setTimeout(() => { toast.style.opacity='0'; setTimeout(()=>toast.remove(),400); }, 2200);
+        }
+        function escapeHTML(str) { const div = document.createElement('div'); div.textContent = str; return div.innerHTML; }
+        function escapeAttr(str) { return str.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+        // 获取当天日期 YYYY-MM-DD
+        function getTodayDateString() {
+            const d = new Date();
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // 教程弹窗
+        function shouldShowTutorial() {
+            const today = new Date().toISOString().slice(0, 10);
+            return localStorage.getItem(STORAGE_TUTORIAL_DATE) !== today;
+        }
+        function showTutorial() { if(shouldShowTutorial()) { tutorialOverlay.classList.add('show'); tutorialNoRemindCheckbox.checked = false; } }
+        function closeTutorial() { tutorialOverlay.classList.remove('show'); if(tutorialNoRemindCheckbox.checked) localStorage.setItem(STORAGE_TUTORIAL_DATE, new Date().toISOString().slice(0, 10)); }
+        tutorialCloseBtn.addEventListener('click', closeTutorial);
+        tutorialOverlay.addEventListener('click', (e) => { if(e.target === tutorialOverlay) closeTutorial(); });
+
+        // Excel导入
+        function importExcel(file, callback) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const json = XLSX.utils.sheet_to_json(sheet, {header:1});
+                    if(json.length < 2) { showToast('文件至少需要表头与一行数据', 'error'); return; }
+                    callback(json);
+                } catch (err) { showToast('解析Excel失败', 'error'); }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+        function findColumnIndexFuzzy(headers, keywordGroups) {
+            for (let group of keywordGroups) {
+                for (let i = 0; i < headers.length; i++) {
+                    const h = String(headers[i] || '').trim().toLowerCase();
+                    if (group.some(keyword => h.includes(keyword.toLowerCase()))) return i;
+                }
+            }
+            return -1;
+        }
+
+        inboundImportBtn.addEventListener('click', () => {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = '.xlsx,.xls,.csv';
+            input.onchange = (e) => {
+                const file = e.target.files[0]; if(!file) return;
+                importExcel(file, (rows) => {
+                    const headers = rows[0];
+                    const codeIdx = findColumnIndexFuzzy(headers, [['物料编码','商品编码','物料代码','产品编码'],['编码','代码']]);
+                    const nameIdx = findColumnIndexFuzzy(headers, [['物料名称','商品名称','产品名称'],['名称']]);
+                    const qtyIdx = findColumnIndexFuzzy(headers, [['下单数量','计划数量','数量','qty','入库数量'],['数量','qty']]);
+                    if(codeIdx === -1) { showToast('未找到物料编码列', 'error'); return; }
+                    let count = 0; inboundOrderMap = {};
+                    for(let i=1; i<rows.length; i++) {
+                        const row = rows[i]; const code = String(row[codeIdx] || '').trim();
+                        if(!code) continue;
+                        const name = nameIdx !== -1 ? String(row[nameIdx] || '').trim() : '';
+                        const orderQty = qtyIdx !== -1 ? parseFloat(row[qtyIdx]) || 0 : 0;
+                        inboundOrderMap[code] = { name, orderQty };
+                        if(name) updateMaterialName(code, name);
+                        count++;
+                    }
+                    saveInboundOrderMap(); showToast(`✅ 已导入 ${count} 条入库清单`, 'success');
+                });
+            };
+            input.click();
+        });
+
+        checkImportBtn.addEventListener('click', () => {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = '.xlsx,.xls,.csv';
+            input.onchange = (e) => {
+                const file = e.target.files[0]; if(!file) return;
+                importExcel(file, (rows) => {
+                    const headers = rows[0];
+                    const codeIdx = findColumnIndexFuzzy(headers, [['物料编码','商品编码','物料代码','产品编码'],['编码','代码']]);
+                    const nameIdx = findColumnIndexFuzzy(headers, [['物料名称','商品名称','产品名称'],['名称']]);
+                    if(codeIdx === -1) { showToast('未找到物料编码列', 'error'); return; }
+                    checkMaterialList = [];
+                    for(let i=1; i<rows.length; i++) {
+                        const row = rows[i]; const code = String(row[codeIdx] || '').trim();
+                        if(!code) continue;
+                        const name = nameIdx !== -1 ? String(row[nameIdx] || '').trim() : '';
+                        checkMaterialList.push({ materialCode: code, materialName: name });
+                        if(name) updateMaterialName(code, name);
+                    }
+                    showToast(`✅ 已导入 ${checkMaterialList.length} 条台账`, 'success');
+                });
+            };
+            input.click();
+        });
+
+        // 模糊搜索
+        function showAutocomplete(inputEl, listEl, dataSource, type) {
+            const val = inputEl.value.trim().toLowerCase();
+            if(!val || dataSource.length === 0) { listEl.style.display = 'none'; return; }
+            const matches = dataSource.filter(item => {
+                const code = item.materialCode.toLowerCase();
+                const name = (item.materialName || '').toLowerCase();
+                return code.includes(val) || name.includes(val);
+            }).slice(0, 20);
+            if(matches.length === 0) { listEl.style.display = 'none'; return; }
+            listEl.innerHTML = matches.map(m => `<div class="autocomplete-item" data-code="${escapeAttr(m.materialCode)}" data-name="${escapeAttr(m.materialName || '')}"><span class="autocomplete-code">${escapeHTML(m.materialCode)}</span><span class="autocomplete-name">${escapeHTML(m.materialName || '')}</span></div>`).join('');
+            listEl.style.display = 'block';
+            listEl.querySelectorAll('.autocomplete-item').forEach(item => {
+                item.addEventListener('click', function() {
+                    const code = this.dataset.code; const name = this.dataset.name;
+                    if(type === 'inbound') { inboundCode.value = code; inboundName.value = name; inboundQty.focus(); }
+                    else { checkCode.value = code; checkName.value = name; checkQty.focus(); }
+                    listEl.style.display = 'none';
+                });
+            });
+        }
+
+        inboundCode.addEventListener('input', () => {
+            const dataSource = Object.keys(inboundOrderMap).map(code => ({ materialCode: code, materialName: inboundOrderMap[code]?.name || materialMap[code] || '' }));
+            showAutocomplete(inboundCode, inboundAutocomplete, dataSource, 'inbound');
+        });
+        inboundCode.addEventListener('blur', () => {
+            setTimeout(() => { inboundAutocomplete.style.display = 'none'; }, 200);
+            const code = inboundCode.value.trim();
+            if(code && !inboundName.value) { const name = inboundOrderMap[code]?.name || materialMap[code] || ''; if(name) inboundName.value = name; }
+        });
+
+        checkCode.addEventListener('input', () => {
+            const dataSource = checkMaterialList.length ? checkMaterialList : Object.keys(materialMap).map(code => ({ materialCode: code, materialName: materialMap[code] }));
+            showAutocomplete(checkCode, checkAutocomplete, dataSource, 'check');
+        });
+        checkCode.addEventListener('blur', () => {
+            setTimeout(() => { checkAutocomplete.style.display = 'none'; }, 200);
+            const code = checkCode.value.trim();
+            if(code && !checkName.value) { const name = materialMap[code] || ''; if(name) checkName.value = name; }
+        });
+
+        // 入库功能
+        function addInboundRecord() {
+            const code = inboundCode.value.trim(); const name = inboundName.value.trim(); const qty = parseInt(inboundQty.value);
+            if(!code) { showToast('请输入物料编码', 'error'); return; }
+            if(isNaN(qty) || qty <= 0) { showToast('请输入有效数量', 'error'); return; }
+            const orderInfo = inboundOrderMap[code] || {};
+            const record = { id: Date.now(), materialCode: code, materialName: name || orderInfo.name || '', quantity: qty, orderQty: orderInfo.orderQty || 0, scanTime: new Date().toLocaleString('zh-CN') };
+            const records = getInboundRecords(); records.push(record); saveInboundRecords(records);
+            if(name) updateMaterialName(code, name);
+            inboundCode.value = ''; inboundName.value = ''; inboundQty.value = '1';
+            renderInboundTable(); inboundCode.focus();
+            showToast(`✅ 入库成功`, 'success');
+        }
+        function renderInboundTable() {
+            const records = getInboundRecords();
+            inboundCount.textContent = `共 ${records.length} 条`;
+            if(records.length === 0) {
+                inboundTableBody.innerHTML = '<tr class="empty-state"><td colspan="6"><span class="empty-icon">📭</span>暂无入库记录</td></tr>';
+                inboundTableFoot.style.display = 'none'; return;
+            }
+            let html = '', totalQty = 0;
+            records.forEach((r, idx) => {
+                const qty = r.quantity || 0; totalQty += qty;
+                const diff = r.orderQty && r.quantity !== r.orderQty;
+                html += `<tr class="${diff ? 'diff-row' : ''}"><td>${idx+1}</td><td class="code-cell">${escapeHTML(r.materialCode)}</td><td>${escapeHTML(r.materialName || '')}</td><td>${r.orderQty || '-'}</td><td><span class="qty-badge ${diff ? 'red' : 'green'}">${qty}</span></td><td><button class="btn btn-danger-outline btn-xs" onclick="window._deleteInbound(${idx})">🗑️</button></td></tr>`;
+            });
+            inboundTableBody.innerHTML = html;
+            inboundTableFoot.style.display = '';
+            inboundTableFoot.innerHTML = `<tr class="summary-row"><td colspan="4">📦 入库总计</td><td><span class="qty-badge green">${totalQty}</span></td><td></td></tr>`;
+        }
+        window._deleteInbound = (idx) => { const records = getInboundRecords(); records.splice(idx,1); saveInboundRecords(records); renderInboundTable(); };
+        inboundAddBtn.addEventListener('click', addInboundRecord);
+        inboundQty.addEventListener('keydown', e => { if(e.key==='Enter') addInboundRecord(); });
+        inboundClearAll.addEventListener('click', ()=>{ if(confirm('清空所有入库暂存？')) { saveInboundRecords([]); renderInboundTable(); } });
+        inboundExportExcel.addEventListener('click', () => {
+            const records = getInboundRecords(); if(!records.length) return;
+            const data = records.map((r,i)=>({ '序号':i+1, '物料编码':r.materialCode, '物料名称':r.materialName, '下单数量':r.orderQty, '入库数量':r.quantity, '差异': r.orderQty ? r.quantity - r.orderQty : '', '扫描时间':r.scanTime }));
+            const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '入库记录');
+            XLSX.writeFile(wb, `入库记录_${new Date().toISOString().slice(0,10)}.xlsx`); showToast('✅ 导出成功', 'success');
+        });
+
+        // 盘点功能
+        function addCheckRecord() {
+            const code = checkCode.value.trim(); const name = checkName.value.trim(); const qty = parseInt(checkQty.value);
+            const dateVal = checkDate.value || getTodayDateString();
+            if(!code) { showToast('请输入物料编码', 'error'); return; }
+            if(isNaN(qty) || qty < 0) { showToast('请输入有效数量', 'error'); return; }
+            const record = { id: Date.now(), materialCode: code, materialName: name || materialMap[code] || '', checkQuantity: qty, checkDate: dateVal };
+            const records = getCheckRecords(); records.push(record); saveCheckRecords(records);
+            if(name) updateMaterialName(code, name);
+            checkCode.value = ''; checkName.value = ''; checkQty.value = '0';
+            checkDate.value = getTodayDateString(); // 重置为当天
+            renderCheckTable(); checkCode.focus();
+            showToast(`✅ 盘点记录添加`, 'success');
+        }
+        function renderCheckTable() {
+            const records = getCheckRecords();
+            checkCount.textContent = `共 ${records.length} 条`;
+            if(records.length === 0) {
+                checkTableBody.innerHTML = '<tr class="empty-state"><td colspan="6"><span class="empty-icon">📭</span>暂无盘点记录</td></tr>';
+                checkTableFoot.style.display = 'none'; return;
+            }
+            let html = '';
+            records.forEach((r, idx) => {
+                html += `<tr><td>${idx+1}</td><td class="code-cell">${escapeHTML(r.materialCode)}</td><td>${escapeHTML(r.materialName || '')}</td><td><span class="qty-badge orange">${r.checkQuantity}</span></td><td>${escapeHTML(r.checkDate || '')}</td><td><button class="btn btn-danger-outline btn-xs" onclick="window._deleteCheck(${idx})">🗑️</button></td></tr>`;
+            });
+            checkTableBody.innerHTML = html; checkTableFoot.style.display = 'none';
+        }
+        window._deleteCheck = (idx) => { const records = getCheckRecords(); records.splice(idx,1); saveCheckRecords(records); renderCheckTable(); };
+        checkAddBtn.addEventListener('click', addCheckRecord);
+        checkQty.addEventListener('keydown', e => { if(e.key==='Enter') addCheckRecord(); });
+        checkClearAll.addEventListener('click', ()=>{ if(confirm('清空所有盘点记录？')) { saveCheckRecords([]); renderCheckTable(); } });
+        checkExportExcel.addEventListener('click', () => {
+            const records = getCheckRecords(); if(!records.length) return;
+            const data = records.map((r,i)=>({ '序号':i+1, '物料编码':r.materialCode, '物料名称':r.materialName, '盘点数量':r.checkQuantity, '盘点日期':r.checkDate }));
+            const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '盘点记录');
+            XLSX.writeFile(wb, `盘点记录_${new Date().toISOString().slice(0,10)}.xlsx`); showToast('✅ 导出成功', 'success');
+        });
+        checkExportCSV.addEventListener('click', () => {
+            const records = getCheckRecords(); if(!records.length) return;
+            let csv = '\uFEFF序号,物料编码,物料名称,盘点数量,盘点日期\n';
+            records.forEach((r,i) => csv += `${i+1},"${r.materialCode}","${r.materialName}",${r.checkQuantity},"${r.checkDate}"\n`);
+            const blob = new Blob([csv], {type:'text/csv'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '盘点记录.csv'; a.click();
+        });
+
+        // ========== 完整扫描逻辑 ==========
+        async function startScanner() {
+            if (scanActive) return;
+            scanActive = true;
+            scanStatus.textContent = '正在启动摄像头...';
+            if (typeof Html5Qrcode === 'undefined') {
+                scanStatus.textContent = '⚠️ 扫码库未加载';
+                showToast('扫码库加载失败', 'error');
+                scanActive = false;
+                return;
+            }
+            try {
+                if (!html5QrCode) html5QrCode = new Html5Qrcode('scan-reader');
+                const boxSize = Math.min(scanReader.clientWidth, scanReader.clientHeight) * 0.68;
+                const config = {
+                    fps: 15,
+                    qrbox: { width: boxSize, height: boxSize },
+                    aspectRatio: 1.333,
+                    rememberLastUsedCamera: true,
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.CODE_93,
+                        Html5QrcodeSupportedFormats.CODABAR,
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.ITF,
+                        Html5QrcodeSupportedFormats.PDF_417,
+                        Html5QrcodeSupportedFormats.AZTEC,
+                        Html5QrcodeSupportedFormats.QR_CODE,
+                        Html5QrcodeSupportedFormats.DATA_MATRIX,
+                    ],
+                };
+                await html5QrCode.start({ facingMode: 'environment' }, config, onScanSuccess, onScanError);
+                scanStatus.textContent = '📷 扫描中...';
+                scanTimeoutTimer = setTimeout(() => { closeScanModal(); showToast('扫描超时', 'warning'); }, 120000);
+            } catch (err) {
+                scanActive = false;
+                scanStatus.textContent = '⚠️ 摄像头启动失败';
+                showToast('无法访问摄像头', 'error');
+            }
+        }
+        async function stopScanner() {
+            if (scanTimeoutTimer) clearTimeout(scanTimeoutTimer);
+            if (html5QrCode && scanActive) { try { await html5QrCode.stop(); } catch(e) {} }
+            scanActive = false;
+        }
+        function onScanSuccess(decodedText) {
+            const code = decodedText.trim();
+            stopScanner().then(() => {
+                scanModal.classList.remove('show');
+                if (pendingScanTarget === 'inbound') {
+                    inboundCode.value = code;
+                    const name = inboundOrderMap[code]?.name || materialMap[code] || '';
+                    if(name) inboundName.value = name;
+                    inboundQty.focus();
+                } else if (pendingScanTarget === 'check') {
+                    checkCode.value = code;
+                    const name = materialMap[code] || '';
+                    if(name) checkName.value = name;
+                    checkQty.focus();
+                }
+                pendingScanTarget = null;
+                showToast(`识别成功: ${code}`, 'success');
+            });
+        }
+        function onScanError(error) {}
+        function openScanModal(target) {
+            if (scanActive) {
+                stopScanner().then(() => { pendingScanTarget = target; scanModal.classList.add('show'); startScanner(); });
+            } else {
+                pendingScanTarget = target; scanModal.classList.add('show'); startScanner();
+            }
+        }
+        function closeScanModal() { scanModal.classList.remove('show'); stopScanner(); }
+        scanModalClose.addEventListener('click', closeScanModal);
+        scanModal.addEventListener('click', (e) => { if(e.target === scanModal) closeScanModal(); });
+        document.addEventListener('keydown', (e) => { if(e.key === 'Escape' && scanModal.classList.contains('show')) closeScanModal(); });
+        inboundScanBtn.addEventListener('click', () => openScanModal('inbound'));
+        checkScanBtn.addEventListener('click', () => openScanModal('check'));
+
+        // 标签切换
+        function switchTab(tab) {
+            currentTab = tab;
+            tabBtns.forEach(b => { b.classList.toggle('active', b.dataset.tab === tab); b.setAttribute('aria-selected', b.dataset.tab === tab); });
+            pageInbound.classList.toggle('active', tab === 'inbound');
+            pageCheck.classList.toggle('active', tab === 'check');
+            if (scanActive && pendingScanTarget !== tab) closeScanModal();
+        }
+        tabBtns.forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+        // 初始化
+        loadMaterialMap();
+        loadInboundOrderMap();
+        checkDate.value = getTodayDateString(); // 默认当天
+        renderInboundTable();
+        renderCheckTable();
+        setTimeout(showTutorial, 400);
+
+        // PWA 注册
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').then(reg => console.log('✅ SW 注册成功')).catch(err => console.log('SW 注册失败', err));
+            });
+        }
+    })();
+</script>
+</body>
+</html>
